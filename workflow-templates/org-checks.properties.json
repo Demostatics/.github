@@ -1,0 +1,6 @@
+{
+  "name": "Demostatics org checks",
+  "description": "PR gate, secret scan, /claim and post-merge audit for every Demostatics repository. Calls the reusable workflows in Demostatics/.github.",
+  "iconName": "octicon shield-check",
+  "categories": ["Automation", "Security"]
+}

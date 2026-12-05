@@ -1,0 +1,50 @@
+name: Org checks
+
+# Demostatics organization rules. The logic lives in the organization's .github
+# repository; this file only calls it. Only founders change this file.
+# pull_request_target: the gate always runs this file as it is on the default
+# branch, so a pull request cannot change or skip its own checks.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [$default-branch]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+concurrency:
+  group: org-checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+jobs:
+  pr-gate:
+    if: github.event_name == 'pull_request_target'
+    uses: Demostatics/.github/.github/workflows/pr-gate.yml@main
+    permissions:
+      contents: read
+
+  secret-scan:
+    if: github.event_name != 'issue_comment'
+    uses: Demostatics/.github/.github/workflows/secret-scan.yml@main
+    permissions:
+      contents: read
+
+  post-merge-audit:
+    if: github.event_name == 'push'
+    uses: Demostatics/.github/.github/workflows/post-merge-audit.yml@main
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+
+  claim:
+    if: >-
+      github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      (startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/unclaim'))
+    uses: Demostatics/.github/.github/workflows/claim.yml@main
+    permissions:
+      contents: read
+      issues: write
