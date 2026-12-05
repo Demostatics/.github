@@ -1,13 +1,11 @@
 name: Claim
 
-# A contributor comments "/claim" on an open, unassigned issue and is assigned to it.
-# Allowed: founders (repository variable FOUNDERS) and logins listed in
-# .github/CONTRIBUTORS_SIGNED on the default branch. Issues whose body says
-# "Founder-only" can only be claimed by founders. "/unclaim" removes yourself.
+# Reusable. Call from issue_comment. "/claim" on an open, unassigned issue
+# assigns the commenter if they are a founder or listed in CONTRIBUTORS_SIGNED.
+# Issues whose body says "Founder-only" are for founders. "/unclaim" removes yourself.
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_call:
 
 permissions:
   contents: read
@@ -24,9 +22,16 @@ jobs:
       group: claim-${{ github.event.issue.number }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Load founder and contributor lists
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          repository: ${{ github.repository_owner }}/.github
+          ref: main
+          path: .org
+          sparse-checkout: |
+            .github/FOUNDERS
+            .github/CONTRIBUTORS_SIGNED
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Assign or reply
@@ -34,29 +39,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number }}
-          FOUNDERS: ${{ vars.FOUNDERS }}
           ACTOR: ${{ github.event.comment.user.login }}
           COMMENT: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
           lower() { tr '[:upper:]' '[:lower:]'; }
+          listed() { sed 's/#.*//' "$1" | tr -d ' \t\r' | lower | grep -qFx "$2"; }
           reply() { gh issue comment "$NUMBER" --repo "$REPO" --body "$1"; }
           actor=$(printf '%s' "$ACTOR" | lower)
-
-          is_founder=false
-          for f in $(printf '%s' "${FOUNDERS:-}" | tr ',' ' ' | lower); do
-            [ "$f" = "$actor" ] && is_founder=true
-          done
-          is_signed=false
-          if [ -f .github/CONTRIBUTORS_SIGNED ] && sed 's/#.*//' .github/CONTRIBUTORS_SIGNED \
-              | tr -d ' \t\r' | lower | grep -qFx "$actor"; then
-            is_signed=true
-          fi
+          is_founder=false; listed .org/.github/FOUNDERS "$actor" && is_founder=true
+          is_signed=false;  listed .org/.github/CONTRIBUTORS_SIGNED "$actor" && is_signed=true
 
           issue=$(gh api "repos/$REPO/issues/$NUMBER")
           state=$(jq -r .state <<<"$issue")
           assignees=$(jq -r '[.assignees[].login] | join(",")' <<<"$issue")
-          founder_only=$(jq -r '.body // ""' <<<"$issue" | grep -qi 'founder-only' && echo true || echo false)
+          founder_only=false
+          jq -r '.body // ""' <<<"$issue" | grep -qi 'founder-only' && founder_only=true
 
           case "$COMMENT" in
             /unclaim*)
@@ -74,7 +72,7 @@ jobs:
           elif [ "$founder_only" = true ] && [ "$is_founder" != true ]; then
             reply "@$ACTOR this issue is founder-only and cannot be claimed."
           elif [ "$is_founder" != true ] && [ "$is_signed" != true ]; then
-            reply "@$ACTOR you are not listed in .github/CONTRIBUTORS_SIGNED yet. Ask a founder to add you, then claim again."
+            reply "@$ACTOR you are not in CONTRIBUTORS_SIGNED yet. Ask a founder to add you, then claim again."
           else
             gh issue edit "$NUMBER" --repo "$REPO" --add-assignee "$ACTOR"
             reply "@$ACTOR assigned to you. Sign off every commit (git commit -s) and reference this issue in your pull request."

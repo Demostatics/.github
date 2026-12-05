@@ -1,18 +1,25 @@
-# Demostatics workflow templates
+# Demostatics org checks
 
-Org-wide GitHub Actions templates. In a repository: **Actions → New workflow → By Demostatics**, or copy the `.yml` files into `.github/workflows/` (replace `$default-branch` with the branch name, e.g. `master` in demostatics-web).
+Every Demostatics repository has one file, `.github/workflows/org-checks.yml`, that calls the reusable workflows in this repository (`.github/workflows/`). Change a rule here once and every repository picks it up.
 
-| Template | What it does |
-|---|---|
-| `pr-gate.yml` | Fails a pull request if a non-founder changes `.github/`, a commit has no `Signed-off-by`, or the author is not a founder and not in `.github/CONTRIBUTORS_SIGNED` on the base branch. |
-| `claim.yml` | `/claim` on an open, unassigned issue assigns the commenter if they are a founder or listed in `CONTRIBUTORS_SIGNED`. Issues whose body says "Founder-only" are founders only. `/unclaim` removes yourself. |
-| `secret-scan.yml` | Runs gitleaks (pinned version, SHA-256 checked) over the new commits of each pull request and default-branch push. |
-| `post-merge-audit.yml` | On each default-branch push, flags commits that are not part of a merged pull request, or that change `.github/` without a founder, and opens an issue. |
+| Check | When | What it does |
+|---|---|---|
+| PR gate | pull request | Fails if a non-founder changes `.github/`, a commit has no `Signed-off-by`, or the author is not a founder and not in `CONTRIBUTORS_SIGNED`. |
+| Secret scan | pull request, push to default branch | gitleaks (pinned, SHA-256 checked, built-in rules only) over the new commits. |
+| Post-merge audit | push to default branch | Flags commits not part of a merged pull request, and `.github/` changes not landed by a founder; opens an issue. |
+| Claim | issue comment | `/claim` assigns an open, unassigned issue to a founder or signed contributor; "Founder-only" issues stay with founders. `/unclaim` removes yourself. |
 
-## Setup in each repository
+## Lists (only founders edit them)
 
-1. Repository variable `FOUNDERS` (Settings → Secrets and variables → Actions → Variables): `Fikoko,tezsezen`
-2. `.github/CONTRIBUTORS_SIGNED`: one GitHub login per line, `#` starts a comment. Only founders edit it.
-3. Copy the four workflows into `.github/workflows/`.
+- `.github/FOUNDERS`: founders.
+- `.github/CONTRIBUTORS_SIGNED`: contributors (committers) who may open pull requests and claim issues.
 
-No secrets are used. All actions are pinned to full commit SHAs.
+One GitHub login per line; `#` starts a comment. Both are public because this repository is public.
+
+## Adding a new repository
+
+Copy `workflow-templates/org-checks.yml` to `.github/workflows/org-checks.yml` and set the push branch to the repository's default branch (or pick **Demostatics org checks** under Actions → New workflow). Nothing else is needed: no variables, no secrets.
+
+## Contributing
+
+Sign off every commit (`git commit -s`). Files under `.github/` are founder-only in every repository.

@@ -1,13 +1,11 @@
 name: Post-merge audit
 
-# Runs on every push to the default branch and checks that each new commit
-# arrived through a merged pull request. Commits pushed directly (for example
-# from the web editor) and .github/ changes by non-founders fail the job and
-# open an issue for the founders.
+# Reusable. Call from push to the default branch. Flags commits that are not
+# part of a merged pull request, and .github/ changes not landed by a founder,
+# then fails and opens an issue for the founders.
 
 on:
-  push:
-    branches: [$default-branch]
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,18 +18,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Load founder and contributor lists
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.repository_owner }}/.github
+          ref: main
+          path: .org
+          sparse-checkout: |
+            .github/FOUNDERS
+            .github/CONTRIBUTORS_SIGNED
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Check pushed commits
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          FOUNDERS: ${{ vars.FOUNDERS }}
           PUSHER: ${{ github.event.pusher.name }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.event.after }}
         run: |
           set -euo pipefail
           lower() { tr '[:upper:]' '[:lower:]'; }
-          founders=" $(printf '%s' "${FOUNDERS:-}" | tr ',' ' ' | lower) "
+          listed() { sed 's/#.*//' "$1" | tr -d ' \t\r' | lower | grep -qFx "$2"; }
           findings=""
 
           if [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
@@ -42,23 +51,19 @@ jobs:
 
           for sha in $shas; do
             short=${sha:0:7}
-            prs=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null)] | length')
-            if [ "$prs" -eq 0 ]; then
+            pr=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null) | .number][0] // ""')
+            if [ -z "$pr" ]; then
               msg=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.message | split("\n")[0]')
               findings+="- \`$short\` $msg: not part of a merged pull request (pushed by @$PUSHER)"$'\n'
             fi
             gh_files=$(gh api "repos/$REPO/commits/$sha" --jq '[.files[].filename | select(startswith(".github/"))] | join(", ")')
             if [ -n "$gh_files" ]; then
-              pr=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null) | .number][0] // ""')
-              merger=""
-              if [ -n "$pr" ]; then
-                merger=$(gh api "repos/$REPO/pulls/$pr" --jq '.merged_by.login // ""' | lower)
+              who=""
+              [ -n "$pr" ] && who=$(gh api "repos/$REPO/pulls/$pr" --jq '.merged_by.login // ""')
+              who=${who:-$PUSHER}
+              if ! listed .org/.github/FOUNDERS "$(printf '%s' "$who" | lower)"; then
+                findings+="- \`$short\` changes $gh_files, landed by @$who, who is not a founder"$'\n'
               fi
-              who=${merger:-$(printf '%s' "$PUSHER" | lower)}
-              case "$founders" in
-                *" $who "*) ;;
-                *) findings+="- \`$short\` changes $gh_files, landed by @$who, who is not a founder"$'\n' ;;
-              esac
             fi
           done
 

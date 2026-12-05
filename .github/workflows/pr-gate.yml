@@ -1,0 +1,80 @@
+name: PR gate
+
+# Reusable. Call from pull_request_target so the gate always runs the default
+# branch's version of the caller; a pull request cannot switch the gate off.
+# The PR's commits are only read with git, never executed.
+#   1. Only founders change files under .github/.
+#   2. Every commit has a Signed-off-by line (git commit -s).
+#   3. The author is a founder or listed in CONTRIBUTORS_SIGNED.
+# Both lists live in the organization's .github repository (main branch).
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: PR gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Load founder and contributor lists
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.repository_owner }}/.github
+          ref: main
+          path: .org
+          sparse-checkout: |
+            .github/FOUNDERS
+            .github/CONTRIBUTORS_SIGNED
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Check out the pull request commits
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          path: src
+          persist-credentials: false
+
+      - name: Check contribution rules
+        working-directory: src
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          lower() { tr '[:upper:]' '[:lower:]'; }
+          listed() { sed 's/#.*//' "$1" | tr -d ' \t\r' | lower | grep -qFx "$2"; }
+          F=../.org/.github/FOUNDERS; C=../.org/.github/CONTRIBUTORS_SIGNED
+          fail=0
+          author=$(printf '%s' "$AUTHOR" | lower)
+          is_founder=false; listed "$F" "$author" && is_founder=true
+
+          base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+
+          gh_files=$(git diff --name-only "$base" "$HEAD_SHA" -- .github/ || true)
+          if [ -n "$gh_files" ] && [ "$is_founder" != true ]; then
+            echo "::error::Only founders may change files under .github/:"
+            printf '%s\n' "$gh_files"
+            fail=1
+          fi
+
+          for c in $(git rev-list --no-merges "$base..$HEAD_SHA"); do
+            if ! git log -1 --format=%B "$c" | grep -qiE '^Signed-off-by: .+ <.+>'; then
+              echo "::error::Commit $(git log -1 --format='%h %s' "$c") has no Signed-off-by line. Use git commit -s."
+              fail=1
+            fi
+          done
+
+          if [ "$is_founder" != true ] && ! listed "$C" "$author"; then
+            echo "::error::@$AUTHOR is not in CONTRIBUTORS_SIGNED in the organization .github repository. A founder adds you."
+            fail=1
+          fi
+
+          [ "$fail" -eq 0 ] && echo "PR gate passed."
+          exit "$fail"
