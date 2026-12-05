@@ -1,0 +1,6 @@
+{
+  "name": "Demostatics post-merge audit",
+  "description": "Flags commits on the default branch that skipped a pull request or changed .github/ without a founder.",
+  "iconName": "octicon checklist",
+  "categories": ["Automation"]
+}

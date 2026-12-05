@@ -1,0 +1,74 @@
+name: Post-merge audit
+
+# Runs on every push to the default branch and checks that each new commit
+# arrived through a merged pull request. Commits pushed directly (for example
+# from the web editor) and .github/ changes by non-founders fail the job and
+# open an issue for the founders.
+
+on:
+  push:
+    branches: [$default-branch]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  audit:
+    name: Post-merge audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check pushed commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FOUNDERS: ${{ vars.FOUNDERS }}
+          PUSHER: ${{ github.event.pusher.name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          lower() { tr '[:upper:]' '[:lower:]'; }
+          founders=" $(printf '%s' "${FOUNDERS:-}" | tr ',' ' ' | lower) "
+          findings=""
+
+          if [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            shas="$AFTER"
+          else
+            shas=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.commits[].sha')
+          fi
+
+          for sha in $shas; do
+            short=${sha:0:7}
+            prs=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null)] | length')
+            if [ "$prs" -eq 0 ]; then
+              msg=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.message | split("\n")[0]')
+              findings+="- \`$short\` $msg: not part of a merged pull request (pushed by @$PUSHER)"$'\n'
+            fi
+            gh_files=$(gh api "repos/$REPO/commits/$sha" --jq '[.files[].filename | select(startswith(".github/"))] | join(", ")')
+            if [ -n "$gh_files" ]; then
+              pr=$(gh api "repos/$REPO/commits/$sha/pulls" --jq '[.[] | select(.merged_at != null) | .number][0] // ""')
+              merger=""
+              if [ -n "$pr" ]; then
+                merger=$(gh api "repos/$REPO/pulls/$pr" --jq '.merged_by.login // ""' | lower)
+              fi
+              who=${merger:-$(printf '%s' "$PUSHER" | lower)}
+              case "$founders" in
+                *" $who "*) ;;
+                *) findings+="- \`$short\` changes $gh_files, landed by @$who, who is not a founder"$'\n' ;;
+              esac
+            fi
+          done
+
+          if [ -z "$findings" ]; then
+            echo "All pushed commits came through merged pull requests."
+            exit 0
+          fi
+
+          printf '## Post-merge audit findings\n\n%s' "$findings" >> "$GITHUB_STEP_SUMMARY"
+          body=$(printf 'Push to the default branch (%s..%s) by @%s:\n\n%s\nEvery change must come through a pull request, and only founders change .github/.\n\nRun: %s/%s/actions/runs/%s' \
+            "${BEFORE:0:7}" "${AFTER:0:7}" "$PUSHER" "$findings" "$GITHUB_SERVER_URL" "$REPO" "$GITHUB_RUN_ID")
+          gh issue create --repo "$REPO" --title "Post-merge audit: ${AFTER:0:7} did not follow the PR rules" --body "$body"
+          exit 1

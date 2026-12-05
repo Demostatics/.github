@@ -1,0 +1,6 @@
+{
+  "name": "Demostatics /claim",
+  "description": "Assigns an issue to a signed contributor who comments /claim; founder-only issues stay with founders.",
+  "iconName": "octicon person-add",
+  "categories": ["Automation"]
+}

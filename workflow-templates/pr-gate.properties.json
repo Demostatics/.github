@@ -1,0 +1,6 @@
+{
+  "name": "Demostatics PR gate",
+  "description": "Founder-only .github/ changes, signed-off commits, and author listed in .github/CONTRIBUTORS_SIGNED.",
+  "iconName": "octicon shield-check",
+  "categories": ["Automation"]
+}
