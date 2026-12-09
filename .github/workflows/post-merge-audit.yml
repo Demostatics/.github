@@ -1,8 +1,10 @@
 name: Post-merge audit
 
 # Reusable. Call from push to the default branch. Flags commits that are not
-# part of a merged pull request, and .github/ changes not landed by a founder,
-# then fails and opens an issue for the founders.
+# part of a merged pull request, pull requests merged without a founder's
+# review (neither merged by a founder nor approved by one), and .github/
+# changes not landed by a founder, then fails and opens an issue for the
+# founders.
 
 on:
   workflow_call:
@@ -42,6 +44,7 @@ jobs:
           lower() { tr '[:upper:]' '[:lower:]'; }
           listed() { sed 's/#.*//' "$1" | tr -d ' \t\r' | lower | grep -qFx "$2"; }
           findings=""
+          seen_prs=" "
 
           if [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
             shas="$AFTER"
@@ -56,6 +59,22 @@ jobs:
               msg=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.message | split("\n")[0]')
               findings+="- \`$short\` $msg: not part of a merged pull request (pushed by @$PUSHER)"$'\n'
             fi
+            if [ -n "$pr" ] && [[ "$seen_prs" != *" $pr "* ]]; then
+              seen_prs+="$pr "
+              merger=$(gh api "repos/$REPO/pulls/$pr" --jq '.merged_by.login // ""')
+              if ! listed .org/.github/FOUNDERS "$(printf '%s' "$merger" | lower)"; then
+                # Latest review per reviewer; a founder's latest one must be APPROVED.
+                approvers=$(gh api "repos/$REPO/pulls/$pr/reviews?per_page=100" \
+                  --jq 'map(select(.state != "COMMENTED")) | group_by(.user.login) | map(last | select(.state == "APPROVED") | .user.login) | .[]')
+                approved=false
+                for a in $approvers; do
+                  listed .org/.github/FOUNDERS "$(printf '%s' "$a" | lower)" && approved=true
+                done
+                if [ "$approved" != true ]; then
+                  findings+="- PR #$pr merged by @$merger without a founder's approval"$'\n'
+                fi
+              fi
+            fi
             gh_files=$(gh api "repos/$REPO/commits/$sha" --jq '[.files[].filename | select(startswith(".github/"))] | join(", ")')
             if [ -n "$gh_files" ]; then
               who=""
@@ -68,12 +87,12 @@ jobs:
           done
 
           if [ -z "$findings" ]; then
-            echo "All pushed commits came through merged pull requests."
+            echo "All pushed commits came through pull requests merged or approved by a founder."
             exit 0
           fi
 
           printf '## Post-merge audit findings\n\n%s' "$findings" >> "$GITHUB_STEP_SUMMARY"
-          body=$(printf 'Push to the default branch (%s..%s) by @%s:\n\n%s\nEvery change must come through a pull request, and only founders change .github/.\n\nRun: %s/%s/actions/runs/%s' \
+          body=$(printf 'Push to the default branch (%s..%s) by @%s:\n\n%s\nEvery change must come through a pull request that a founder merged or approved, and only founders change .github/.\n\nRun: %s/%s/actions/runs/%s' \
             "${BEFORE:0:7}" "${AFTER:0:7}" "$PUSHER" "$findings" "$GITHUB_SERVER_URL" "$REPO" "$GITHUB_RUN_ID")
           gh issue create --repo "$REPO" --title "Post-merge audit: ${AFTER:0:7} did not follow the PR rules" --body "$body"
           exit 1
