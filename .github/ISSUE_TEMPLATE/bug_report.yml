@@ -1,0 +1,53 @@
+name: Bug report
+description: Something is broken or behaves differently from what it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security problems go to a private report instead**, as described in [SECURITY.md](https://github.com/Demostatics/.github/blob/main/SECURITY.md), never in a public issue. Do not paste passwords, tokens, keys or personal data below.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version, branch or commit
+      placeholder: e.g. main @ 1a2b3c4, or v0.3.0
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, browser or device, if relevant.
+      placeholder: e.g. Windows 11, Chrome 131
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove any secrets or personal data first.
+      render: shell
+  - type: dropdown
+    id: claimable
+    attributes:
+      label: Who can claim this
+      description: Founders set this. Leave the default if you are not a founder.
+      options:
+        - Any signed contributor
+        - Founder-only
+      default: 0
+    validations:
+      required: true
