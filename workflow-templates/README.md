@@ -23,3 +23,7 @@ Copy `workflow-templates/org-checks.yml` to `.github/workflows/org-checks.yml` a
 ## Contributing
 
 Sign off every commit (`git commit -s`). Files under `.github/` are founder-only in every repository.
+
+## Community files
+
+`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, the issue forms in `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md` in this repository are the defaults for every Demostatics repository that has no file of its own with the same name. The issue forms have a "Who can claim this" field; choosing "Founder-only" puts that word in the issue body, which is what `/claim` checks.
